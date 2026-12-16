@@ -23,12 +23,22 @@ export interface LatencyStats {
   maxMs: number;
 }
 
+export interface ToolCallBenchResult {
+  toolName: string;
+  calls: number;
+  errors: number;
+  latency: LatencyStats;
+  avgResponseBytes: number;
+}
+
 export interface BenchReport {
   command: string;
   initializeMs: number;
   toolsCount: number;
   estimatedSchemaTokens: number;
   toolsListLatency: LatencyStats;
+  toolCallBench?: ToolCallBenchResult;
+  concurrencyBurst?: { concurrency: number; succeeded: number; totalWallMs: number };
   fuzzInvalidMethodHandled: boolean;
   schemaIssues: SchemaIssue[];
   score: number;
@@ -115,7 +125,13 @@ export function scoreBenchReport(
 export async function benchmarkStdioMcpServer(
   command: string,
   args: string[] = [],
-  options: { iterations?: number; timeoutMs?: number } = {}
+  options: {
+    iterations?: number;
+    timeoutMs?: number;
+    callTool?: string;
+    callArgs?: Record<string, unknown>;
+    concurrency?: number;
+  } = {}
 ): Promise<BenchReport> {
   const iterations = Math.max(1, options.iterations ?? 5);
   const timeoutMs = options.timeoutMs ?? 8000;
@@ -176,6 +192,41 @@ export async function benchmarkStdioMcpServer(
       if (Array.isArray(resultObj?.tools)) tools = resultObj.tools;
     }
 
+    let toolCallBench: ToolCallBenchResult | undefined;
+    if (options.callTool) {
+      const callLatencies: number[] = [];
+      let callErrors = 0;
+      let totalBytes = 0;
+      for (let i = 0; i < iterations; i++) {
+        const r = await rpc("tools/call", { name: options.callTool, arguments: options.callArgs ?? {} });
+        callLatencies.push(r.ms);
+        const resObj = r.res.result as { isError?: boolean } | undefined;
+        if (r.res.error || resObj?.isError) callErrors++;
+        totalBytes += Buffer.byteLength(JSON.stringify(r.res), "utf8");
+      }
+      toolCallBench = {
+        toolName: options.callTool,
+        calls: iterations,
+        errors: callErrors,
+        latency: computeLatencyStats(callLatencies),
+        avgResponseBytes: Math.round(totalBytes / iterations),
+      };
+    }
+
+    let concurrencyBurst: { concurrency: number; succeeded: number; totalWallMs: number } | undefined;
+    if (options.concurrency && options.concurrency > 1) {
+      const burstStart = performance.now();
+      const results = await Promise.allSettled(
+        Array.from({ length: options.concurrency }, () => rpc("tools/list", {}))
+      );
+      const succeeded = results.filter((r) => r.status === "fulfilled").length;
+      concurrencyBurst = {
+        concurrency: options.concurrency,
+        succeeded,
+        totalWallMs: Number((performance.now() - burstStart).toFixed(2)),
+      };
+    }
+
     let fuzzInvalidMethodHandled = false;
     try {
       const fuzz = await rpc("mcpbench/__nonexistent_fuzz_method__", { bad: [null, 123] });
@@ -195,6 +246,8 @@ export async function benchmarkStdioMcpServer(
       toolsCount: tools.length,
       estimatedSchemaTokens,
       toolsListLatency,
+      toolCallBench,
+      concurrencyBurst,
       fuzzInvalidMethodHandled,
       schemaIssues,
       score,
@@ -227,12 +280,59 @@ export function buildDemoReport(): BenchReport {
   };
 }
 
+export function renderHtmlReport(report: BenchReport): string {
+  const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const issuesHtml =
+    report.schemaIssues.length === 0
+      ? `<div class="card ok">All ${report.toolsCount} tool schemas passed validation.</div>`
+      : report.schemaIssues
+          .map((i) => `<div class="card ${i.severity}"><strong>[${i.severity.toUpperCase()}] ${esc(i.rule)}</strong> (${esc(i.tool)}) — ${esc(i.message)}</div>`)
+          .join("\n");
+  const callHtml = report.toolCallBench
+    ? `<div class="pill">tools/call (${esc(report.toolCallBench.toolName)}): p50=${report.toolCallBench.latency.p50Ms}ms · p95=${report.toolCallBench.latency.p95Ms}ms · err=${report.toolCallBench.errors}</div>`
+    : "";
+  const burstHtml = report.concurrencyBurst
+    ? `<div class="pill">Concurrency (${report.concurrencyBurst.concurrency}x): ${report.concurrencyBurst.succeeded}/${report.concurrencyBurst.concurrency} ok in ${report.concurrencyBurst.totalWallMs}ms</div>`
+    : "";
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"/><title>mcpbench — ${esc(report.command)}</title>
+<style>
+  body { font-family: ui-sans-serif, system-ui, sans-serif; background:#0b1120; color:#e2e8f0; padding:24px; }
+  .meta { display:flex; gap:12px; flex-wrap:wrap; margin:16px 0; font-size:13px; }
+  .pill { background:#1e293b; padding:8px 12px; border-radius:8px; }
+  .card { background:#1e293b; padding:12px; border-radius:8px; margin-bottom:8px; border-left:4px solid #38bdf8; font-size:13px; }
+  .card.high { border-color:#ef4444; } .card.medium { border-color:#f59e0b; } .card.ok { border-color:#22c55e; }
+</style></head>
+<body>
+  <h1>mcpbench — Score ${report.score}/100 (Grade ${report.grade})</h1>
+  <div class="meta">
+    <div class="pill">Command: ${esc(report.command)}</div>
+    <div class="pill">Initialize: ${report.initializeMs}ms</div>
+    <div class="pill">tools/list: p50=${report.toolsListLatency.p50Ms}ms · p95=${report.toolsListLatency.p95Ms}ms · p99=${report.toolsListLatency.p99Ms}ms</div>
+    <div class="pill">Tools: ${report.toolsCount} (~${report.estimatedSchemaTokens} tok)</div>
+    <div class="pill">Fuzz Resilience: ${report.fuzzInvalidMethodHandled ? "PASS" : "FAIL"}</div>
+    ${callHtml}${burstHtml}
+  </div>
+  ${issuesHtml}
+</body></html>`;
+}
+
 export function renderTerminal(report: BenchReport): string {
   const lines = [
     `mcpbench — Score: ${report.score}/100 (Grade ${report.grade}) | ${report.command}`,
     `  initialize: ${report.initializeMs}ms · tools: ${report.toolsCount} (~${report.estimatedSchemaTokens.toLocaleString()} tok) · fuzz error-handling: ${report.fuzzInvalidMethodHandled ? "PASS" : "FAIL"}`,
     `  tools/list latency (${report.toolsListLatency.samples} runs): min=${report.toolsListLatency.minMs}ms  p50=${report.toolsListLatency.p50Ms}ms  p95=${report.toolsListLatency.p95Ms}ms  p99=${report.toolsListLatency.p99Ms}ms`,
   ];
+  if (report.toolCallBench) {
+    lines.push(
+      `  tools/call "${report.toolCallBench.toolName}" (${report.toolCallBench.calls} runs): p50=${report.toolCallBench.latency.p50Ms}ms  p95=${report.toolCallBench.latency.p95Ms}ms  err=${report.toolCallBench.errors}  avgBytes=${report.toolCallBench.avgResponseBytes}`
+    );
+  }
+  if (report.concurrencyBurst) {
+    lines.push(
+      `  concurrency burst (${report.concurrencyBurst.concurrency}x): ${report.concurrencyBurst.succeeded}/${report.concurrencyBurst.concurrency} succeeded in ${report.concurrencyBurst.totalWallMs}ms`
+    );
+  }
   if (report.schemaIssues.length === 0) {
     lines.push("  ✓ All tool schemas passed validation.");
   } else {

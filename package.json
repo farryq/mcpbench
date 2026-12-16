@@ -1,6 +1,6 @@
 {
   "name": "@farryq/mcpbench",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "1-second local MCP server benchmark, P50/P95/P99 latency profiler, JSON-Schema compliance validator & malformed-input fuzzer over real stdio JSON-RPC 2.0.",
   "type": "module",
   "license": "MIT",
