@@ -1,0 +1,53 @@
+{
+  "name": "@farryq/mcpbench",
+  "version": "0.1.0",
+  "description": "1-second local MCP server benchmark, P50/P95/P99 latency profiler, JSON-Schema compliance validator & malformed-input fuzzer over real stdio JSON-RPC 2.0.",
+  "type": "module",
+  "license": "MIT",
+  "author": "farryq",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/farryq/mcpbench.git"
+  },
+  "homepage": "https://github.com/farryq/mcpbench#readme",
+  "bugs": {
+    "url": "https://github.com/farryq/mcpbench/issues"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "benchmark",
+    "profiler",
+    "fuzzing",
+    "json-rpc",
+    "ai-agents",
+    "claude-code",
+    "testing",
+    "cli"
+  ],
+  "bin": {
+    "mcpbench": "dist/cli.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "prepublishOnly": "npm run typecheck && npm run test && npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "tsup": "^8.3.5",
+    "typescript": "^5.7.2",
+    "vitest": "^3.0.4"
+  }
+}
