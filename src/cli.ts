@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { benchmarkStdioMcpServer, buildDemoReport, renderHtmlReport, renderTerminal } from "./bench.js";
+import { benchmarkStdioMcpServer, buildDemoReport, renderHtmlReport, renderMarkdown, renderTerminal } from "./bench.js";
 
 function argVal(args: string[], flag: string): string | undefined {
   const i = args.indexOf(flag);
@@ -10,17 +10,20 @@ function argVal(args: string[], flag: string): string | undefined {
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   if (args.includes("-h") || args.includes("--help")) {
-    console.log(`mcpbench v0.2.0 — Local stdio MCP server latency profiler, schema validator & fuzzer
+    console.log(`mcpbench v0.3.0 — Local stdio MCP server latency profiler, schema validator & fuzzer
 
 Usage:
   mcpbench --cmd "<command arg1 arg2>" [--iterations 10] [--concurrency 4]
-           [--call <toolName> --args '{"k":"v"}'] [--format table|json|html] [--out <file>] [--min-score 80]
-  mcpbench --demo [--format table|json|html] [--out bench.html]`);
+           [--call <toolName> --args '{"k":"v"}'] [--format table|markdown|json|html] [--out <file>] [--min-score 80]
+  mcpbench --demo [--format table|markdown|json|html] [--out bench.html]`);
     return;
   }
 
   const isDemo = args.includes("--demo");
-  const format = (argVal(args, "--format") ?? (args.includes("--json") ? "json" : args.includes("--html") ? "html" : "table")).toLowerCase();
+  const format = (
+    argVal(args, "--format") ??
+    (args.includes("--json") ? "json" : args.includes("--html") ? "html" : args.includes("--markdown") ? "markdown" : "table")
+  ).toLowerCase();
   const outPath = argVal(args, "--out") ?? argVal(args, "--output");
   const cmdStr = argVal(args, "--cmd");
   const callTool = argVal(args, "--call");
@@ -46,7 +49,13 @@ Usage:
       })();
 
   const rendered =
-    format === "html" ? renderHtmlReport(report) : format === "json" ? JSON.stringify(report, null, 2) : renderTerminal(report);
+    format === "html"
+      ? renderHtmlReport(report)
+      : format === "json"
+        ? JSON.stringify(report, null, 2)
+        : format === "markdown"
+          ? renderMarkdown(report)
+          : renderTerminal(report);
 
   if (outPath) {
     const dest = path.resolve(outPath);

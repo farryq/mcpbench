@@ -344,3 +344,34 @@ export function renderTerminal(report: BenchReport): string {
   }
   return lines.join("\n");
 }
+
+export function renderMarkdown(report: BenchReport): string {
+  const lines = [
+    `### ⚡ mcpbench Report — **${report.score}/100 (Grade ${report.grade})**`,
+    "",
+    `| Metric | Value |`,
+    `| :--- | ---: |`,
+    `| **Command** | \`${report.command}\` |`,
+    `| **Initialize** | ${report.initializeMs}ms |`,
+    `| **Tools / Schema Tokens** | ${report.toolsCount} / ~${report.estimatedSchemaTokens.toLocaleString()} tok |`,
+    `| **tools/list P50 / P95 / P99** | ${report.toolsListLatency.p50Ms} / ${report.toolsListLatency.p95Ms} / ${report.toolsListLatency.p99Ms}ms |`,
+    `| **Fuzz Error Handling** | ${report.fuzzInvalidMethodHandled ? "✅ PASS" : "❌ FAIL"} |`,
+  ];
+  if (report.toolCallBench) {
+    lines.push(
+      `| **tools/call \`${report.toolCallBench.toolName}\`** | P50 ${report.toolCallBench.latency.p50Ms}ms · P95 ${report.toolCallBench.latency.p95Ms}ms · ${report.toolCallBench.errors} err |`
+    );
+  }
+  if (report.concurrencyBurst) {
+    lines.push(
+      `| **Concurrency Burst (${report.concurrencyBurst.concurrency}x)** | ${report.concurrencyBurst.succeeded}/${report.concurrencyBurst.concurrency} in ${report.concurrencyBurst.totalWallMs}ms |`
+    );
+  }
+  if (report.schemaIssues.length > 0) {
+    lines.push("", "| Severity | Rule | Tool | Issue |", "| :---: | :--- | :--- | :--- |");
+    for (const i of report.schemaIssues) {
+      lines.push(`| \`${i.severity.toUpperCase()}\` | \`${i.rule}\` | \`${i.tool}\` | ${i.message} |`);
+    }
+  }
+  return lines.join("\n");
+}
