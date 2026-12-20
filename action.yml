@@ -1,0 +1,34 @@
+name: "mcpbench MCP Server Benchmark"
+description: "Benchmark P50/P95/P99 latency, validate schemas & fuzz stdio MCP servers in CI."
+author: "farryq"
+branding:
+  icon: "zap"
+  color: "blue"
+inputs:
+  command:
+    description: "Command to spawn the stdio MCP server"
+    required: true
+  iterations:
+    description: "Number of benchmark iterations"
+    required: false
+    default: "10"
+  min-score:
+    description: "Minimum passing score (0-100)"
+    required: false
+    default: "80"
+  markdown-summary:
+    description: "Append Markdown benchmark table to GITHUB_STEP_SUMMARY"
+    required: false
+    default: "true"
+runs:
+  using: "composite"
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+    - shell: bash
+      run: |
+        if [ "${{ inputs.markdown-summary }}" = "true" ]; then
+          npx -y @farryq/mcpbench@0.4.0 --cmd "${{ inputs.command }}" --iterations "${{ inputs.iterations }}" --format markdown >> "$GITHUB_STEP_SUMMARY"
+        fi
+        npx -y @farryq/mcpbench@0.4.0 --cmd "${{ inputs.command }}" --iterations "${{ inputs.iterations }}" --min-score "${{ inputs.min-score }}"

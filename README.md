@@ -19,6 +19,17 @@ npx @farryq/mcpbench --cmd "node ./dist/mcp-server.js" --iterations 10 --min-sco
 npx @farryq/mcpbench --cmd "npx -y @modelcontextprotocol/server-filesystem ." --json
 ```
 
+## GitHub Actions
+
+```yaml
+- uses: farryq/mcpbench@v0.4.0
+  with:
+    command: "node ./dist/mcp-server.js"
+    iterations: "10"
+    min-score: "80"
+    markdown-summary: "true"
+```
+
 ## The Complete MCP Engineering Suite
 
 - **Weigh & Proxy Token Overhead**: [`@farryq/mcpweigh`](https://github.com/mcpweigh/mcpweigh)
